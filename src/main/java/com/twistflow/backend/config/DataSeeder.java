@@ -21,7 +21,8 @@ public class DataSeeder {
             SampleRepository sampleRepo,
             StockItemRepository stockRepo,
             AssignmentJobRepository assignmentJobRepo,
-            MaterialLedgerRepository ledgerRepo) {
+            MaterialLedgerRepository ledgerRepo,
+            QcRecordRepository qcRepo) {
         return args -> {
             // 1. Seed Data Pengrajin
             if (craftsmanRepo.count() == 0) {
@@ -179,6 +180,21 @@ public class DataSeeder {
 
                 ledgerRepo.saveAll(initialLedger);
                 System.out.println(">>> [SEEDER] 6 Data Buku Distribusi Bahan awal berhasil dimasukkan ke MySQL!");
+            }
+
+            // 7. Seed Data Hasil QC & Upah Borongan (QcRecord)
+            if (qcRepo.count() == 0) {
+                List<QcRecord> initialQc = List.of(
+                        new QcRecord("P-001", "Ibu Sari", 60, 1, "Simpul longgar", 80, false),
+                        new QcRecord("P-002", "Ibu Dewi", 55, 2, "Ukuran tidak sesuai", 0, false),
+                        new QcRecord("P-003", "Ibu Lilis", 48, 2, "Simpul longgar", 0, false),
+                        new QcRecord("P-004", "Ibu Mira", 42, 2, "Ukuran tidak sesuai", 0, false),
+                        new QcRecord("P-005", "Ibu Nur", 43, 1, "Warna berbeda", 0, false),
+                        new QcRecord("P-006", "Ibu Rina", 62, 5, "Simpul · ukuran", 0, false)
+                );
+
+                qcRepo.saveAll(initialQc);
+                System.out.println(">>> [SEEDER] 6 Data Hasil QC & Upah Borongan awal berhasil dimasukkan ke MySQL!");
             }
         };
     }
