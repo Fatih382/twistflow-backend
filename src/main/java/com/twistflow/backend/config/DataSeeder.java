@@ -19,7 +19,8 @@ public class DataSeeder {
             OrderRepository orderRepo,
             OrderService orderService,
             SampleRepository sampleRepo,
-            StockItemRepository stockRepo) {
+            StockItemRepository stockRepo,
+            AssignmentJobRepository assignmentJobRepo) {
         return args -> {
             // 1. Seed Data Pengrajin
             if (craftsmanRepo.count() == 0) {
@@ -152,6 +153,15 @@ public class DataSeeder {
 
                 stockRepo.saveAll(initialStock);
                 System.out.println(">>> [SEEDER] 4 Data Stok Bahan awal berhasil dimasukkan ke MySQL!");
+            }
+
+            // 5. Seed Data Penugasan Aktif (AssignmentJob)
+            if (assignmentJobRepo.count() == 0) {
+                assignmentJobRepo.save(new AssignmentJob(
+                        "ORD-024", "Batch 2 · Aksen fringe", "Wall Decor Medium 50×50",
+                        "28 Nov 2026", 190, "Aksen", 2.0
+                ));
+                System.out.println(">>> [SEEDER] Data Penugasan Aktif (ORD-024) berhasil dimasukkan ke MySQL!");
             }
         };
     }
