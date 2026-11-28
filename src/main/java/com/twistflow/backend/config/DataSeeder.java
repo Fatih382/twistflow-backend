@@ -22,7 +22,8 @@ public class DataSeeder {
             StockItemRepository stockRepo,
             AssignmentJobRepository assignmentJobRepo,
             MaterialLedgerRepository ledgerRepo,
-            QcRecordRepository qcRepo) {
+            QcRecordRepository qcRepo,
+            ReportDataRepository reportRepo) {
         return args -> {
             // 1. Seed Data Pengrajin
             if (craftsmanRepo.count() == 0) {
@@ -195,6 +196,52 @@ public class DataSeeder {
 
                 qcRepo.saveAll(initialQc);
                 System.out.println(">>> [SEEDER] 6 Data Hasil QC & Upah Borongan awal berhasil dimasukkan ke MySQL!");
+            }
+
+            // 8. Seed Data Laporan Pemberdayaan (ReportData)
+            if (reportRepo.count() == 0) {
+                ReportData r2026 = new ReportData(
+                        "Jan – Nov 2026", 100, 84, 38400, 98.2,
+                        new ArrayList<>(List.of(
+                                new LabelValue("Jan", 6.2), new LabelValue("Feb", 7.5), new LabelValue("Mar", 8.1),
+                                new LabelValue("Apr", 9.4), new LabelValue("Mei", 8.8), new LabelValue("Jun", 10.2),
+                                new LabelValue("Jul", 9.6), new LabelValue("Agu", 11.0), new LabelValue("Sep", 10.4),
+                                new LabelValue("Okt", 9.3), new LabelValue("Nov", 7.7)
+                        )),
+                        new ArrayList<>(List.of(
+                                new LabelValue("Bogor Barat", 24), new LabelValue("Tanah Sareal", 22),
+                                new LabelValue("Bogor Selatan", 20), new LabelValue("Bogor Timur", 18),
+                                new LabelValue("Bogor Utara", 16)
+                        )),
+                        new ArrayList<>(List.of(
+                                new ImpactItem("14", "pengrajin baru bergabung tahun ini"),
+                                new ImpactItem("2 sesi", "pelatihan keterampilan makrame"),
+                                new ImpactItem("1.850 kg", "benang daur ulang terpakai")
+                        ))
+                );
+
+                ReportData r2025 = new ReportData(
+                        "Tahun 2025", 86, 71, 31200, 81.5,
+                        new ArrayList<>(List.of(
+                                new LabelValue("Jan", 5.1), new LabelValue("Feb", 5.9), new LabelValue("Mar", 6.4),
+                                new LabelValue("Apr", 7.2), new LabelValue("Mei", 6.8), new LabelValue("Jun", 7.9),
+                                new LabelValue("Jul", 7.5), new LabelValue("Agu", 8.3), new LabelValue("Sep", 7.8),
+                                new LabelValue("Okt", 7.1), new LabelValue("Nov", 6.2), new LabelValue("Des", 5.3)
+                        )),
+                        new ArrayList<>(List.of(
+                                new LabelValue("Bogor Barat", 20), new LabelValue("Tanah Sareal", 19),
+                                new LabelValue("Bogor Selatan", 17), new LabelValue("Bogor Timur", 16),
+                                new LabelValue("Bogor Utara", 14)
+                        )),
+                        new ArrayList<>(List.of(
+                                new ImpactItem("9", "pengrajin baru bergabung tahun ini"),
+                                new ImpactItem("1 sesi", "pelatihan keterampilan makrame"),
+                                new ImpactItem("1.320 kg", "benang daur ulang terpakai")
+                        ))
+                );
+
+                reportRepo.saveAll(List.of(r2026, r2025));
+                System.out.println(">>> [SEEDER] 2 Periode Laporan Pemberdayaan awal berhasil dimasukkan ke MySQL!");
             }
         };
     }
