@@ -20,7 +20,8 @@ public class DataSeeder {
             OrderService orderService,
             SampleRepository sampleRepo,
             StockItemRepository stockRepo,
-            AssignmentJobRepository assignmentJobRepo) {
+            AssignmentJobRepository assignmentJobRepo,
+            MaterialLedgerRepository ledgerRepo) {
         return args -> {
             // 1. Seed Data Pengrajin
             if (craftsmanRepo.count() == 0) {
@@ -162,6 +163,22 @@ public class DataSeeder {
                         "28 Nov 2026", 190, "Aksen", 2.0
                 ));
                 System.out.println(">>> [SEEDER] Data Penugasan Aktif (ORD-024) berhasil dimasukkan ke MySQL!");
+            }
+
+            // 6. Seed Data Buku Distribusi Bahan (MaterialLedger)
+            if (ledgerRepo.count() == 0) {
+                List<MaterialLedger> initialLedger = List.of(
+                        new MaterialLedger("P-001", "Ibu Sari", "Bogor Timur", 130, 60, 8, false, ""),
+                        new MaterialLedger("P-002", "Ibu Dewi", "Tanah Sareal", 120, 55, 8, false, ""),
+                        new MaterialLedger("P-003", "Ibu Lilis", "Bogor Selatan", 100, 48, 2, false, ""),
+                        new MaterialLedger("P-004", "Ibu Mira", "Bogor Utara", 90, 42, 4, false, ""),
+                        new MaterialLedger("P-005", "Ibu Nur", "Bogor Barat", 90, 43, 1, false, ""),
+                        new MaterialLedger("P-006", "Ibu Rina", "Bogor Barat", 140, 62, 7, false,
+                                "Konfirmasi ke pengrajin: apakah ada potongan tali yang rusak?")
+                );
+
+                ledgerRepo.saveAll(initialLedger);
+                System.out.println(">>> [SEEDER] 6 Data Buku Distribusi Bahan awal berhasil dimasukkan ke MySQL!");
             }
         };
     }
