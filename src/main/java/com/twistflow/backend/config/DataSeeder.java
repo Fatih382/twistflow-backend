@@ -1,7 +1,13 @@
 package com.twistflow.backend.config;
 
+import com.twistflow.backend.model.BomItem;
 import com.twistflow.backend.model.Craftsman;
+import com.twistflow.backend.model.CustomerOrder;
+import com.twistflow.backend.model.Status;
 import com.twistflow.backend.repository.CraftsmanRepository;
+import com.twistflow.backend.repository.OrderRepository;
+import com.twistflow.backend.service.OrderService;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.boot.CommandLineRunner;
@@ -12,12 +18,13 @@ import org.springframework.context.annotation.Configuration;
 public class DataSeeder {
 
     @Bean
-    CommandLineRunner initCraftsmenData(CraftsmanRepository repo) {
+    CommandLineRunner initDatabase(CraftsmanRepository craftsmanRepo, OrderRepository orderRepo, OrderService orderService) {
         return args -> {
-            if (repo.count() == 0) {
+            // 1. Seed Data Pengrajin (jika tabel masih kosong)
+            if (craftsmanRepo.count() == 0) {
                 List<Boolean> allDays = List.of(true, true, true, true, true, true);
 
-                List<Craftsman> initialData = List.of(
+                List<Craftsman> initialCraftsmen = List.of(
                         new Craftsman("P-001", "Ibu Sari", "Bogor Timur", 2019,
                                 new ArrayList<>(List.of("Tassel", "Aksen")), 60, 15, 2.0, true, 1240, 1.1,
                                 new ArrayList<>(List.of(52, 48, 60, 44, 58, 55)),
@@ -58,8 +65,54 @@ public class DataSeeder {
                                 "Sedang cuti.", new ArrayList<>())
                 );
 
-                repo.saveAll(initialData);
+                craftsmanRepo.saveAll(initialCraftsmen);
                 System.out.println(">>> [SEEDER] 8 Data Pengrajin awal berhasil dimasukkan ke MySQL!");
+            }
+
+            // 2. Seed Data Pesanan (jika tabel masih kosong)
+            if (orderRepo.count() == 0) {
+                List<BomItem> bom24 = new ArrayList<>(List.of(
+                        new BomItem("Panel makrame utama", "Square knot + spiral", "Tali katun 5 mm", 6.5, "m"),
+                        new BomItem("Tassel (2 per pcs)", "Wrapping knot", "Benang katun", 1.2, "m"),
+                        new BomItem("Aksen fringe", "Lark's head", "Benang fiber daur ulang", 2.0, "m"),
+                        new BomItem("Batang penggantung", "Ikat & jahit", "Kayu 50 cm", 1, "pcs")));
+                List<BomItem> bom25 = new ArrayList<>(List.of(
+                        new BomItem("Tali utama", "Spiral knot", "Tali katun 4 mm", 3.0, "m"),
+                        new BomItem("Tassel ujung", "Wrapping knot", "Benang katun", 0.6, "m"),
+                        new BomItem("Cincin penggantung", "Ikat", "Cincin kayu", 1, "pcs")));
+                List<BomItem> bom26 = new ArrayList<>(List.of(
+                        new BomItem("Badan tas", "Square knot", "Tali katun 6 mm", 9.0, "m"),
+                        new BomItem("Aksen makrame", "Lark's head", "Benang fiber daur ulang", 2.5, "m"),
+                        new BomItem("Tali bahu", "Kepang", "Tali katun 6 mm", 1.2, "m")));
+                List<BomItem> bom27 = new ArrayList<>(List.of(
+                        new BomItem("Tassel", "Wrapping knot", "Benang katun", 0.4, "m"),
+                        new BomItem("Pengait kunci", "Pasang", "Besi nikel", 1, "pcs")));
+
+                List<CustomerOrder> initialOrders = List.of(
+                        new CustomerOrder("ORD-024", "Wall Decor Medium 50×50", "Brand California", "Ekspor · custom desain",
+                                500, "Wall decor 50×50 cm", LocalDate.of(2026, 10, 22), 27, 40, 40, 0, 68, Status.AMAN,
+                                "Penyebab utama: kapasitas kelompok Aksen terpakai 92% dan 3 pengrajin belum menyetor.",
+                                OrderService.createDefaultStages(new int[]{100, 62, 0, 0, 0}, 500), bom24),
+                        new CustomerOrder("ORD-025", "Plant Hanger Cotton", "Brand New York", "Domestik · desain katalog",
+                                1200, "Plant hanger cotton", LocalDate.of(2026, 11, 2), 16, 40, 40, 0, 41, Status.AMAN,
+                                "Penyebab utama: setoran Batch 2 sedikit tertinggal dari rencana.",
+                                OrderService.createDefaultStages(new int[]{100, 23, 0, 0, 0}, 1200), bom25),
+                        new CustomerOrder("ORD-026", "Chunky Bag Aksen Makrame", "Brand California", "Ekspor · custom desain",
+                                300, "Tas makrame chunky", LocalDate.of(2026, 10, 18), 31, 40, 40, 0, 78, Status.AMAN,
+                                "Progres sesuai atau lebih cepat dari target.",
+                                OrderService.createDefaultStages(new int[]{100, 90, 50, 0, 0}, 300), bom26),
+                        new CustomerOrder("ORD-027", "Tassel Keychain", "Brand New York", "Domestik · desain katalog",
+                                4000, "Gantungan kunci tassel", LocalDate.of(2026, 11, 13), 5, 40, 40, 0, 12, Status.AMAN,
+                                "Progres sesuai atau lebih cepat dari target.",
+                                OrderService.createDefaultStages(new int[]{57, 0, 0, 0, 0}, 4000), bom27)
+                );
+
+                for (CustomerOrder o : initialOrders) {
+                    orderService.recompute(o);
+                }
+
+                orderRepo.saveAll(initialOrders);
+                System.out.println(">>> [SEEDER] 4 Data Pesanan (Order) awal berhasil dimasukkan ke MySQL!");
             }
         };
     }
