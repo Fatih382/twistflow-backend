@@ -15,6 +15,7 @@ public class DataSeeder {
 
     @Bean
     CommandLineRunner initDatabase(
+            UserRepository userRepo,
             CraftsmanRepository craftsmanRepo,
             OrderRepository orderRepo,
             OrderService orderService,
@@ -25,6 +26,18 @@ public class DataSeeder {
             QcRecordRepository qcRepo,
             ReportDataRepository reportRepo) {
         return args -> {
+            // 0. Seed Data Akun Login (1 User Admin)
+            if (userRepo.count() == 0) {
+                userRepo.save(new User(
+                        "admin",
+                        "admin123",
+                        "Admin Produksi",
+                        "ADMIN",
+                        "Kantor Bogor"
+                ));
+                System.out.println(">>> [SEEDER] 1 Akun Admin awal berhasil dimasukkan ke tabel users!");
+            }
+
             // 1. Seed Data Pengrajin
             if (craftsmanRepo.count() == 0) {
                 List<Boolean> allDays = List.of(true, true, true, true, true, true);
