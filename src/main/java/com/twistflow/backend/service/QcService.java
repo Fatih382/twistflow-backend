@@ -46,16 +46,41 @@ public class QcService {
     public QcRecord inputQc(String craftsmanId, int checked, int rejected, String cause) {
         QcRecord existing = qcRepo.findById(craftsmanId).orElse(null);
         if (existing != null) {
-            existing.setChecked(checked);
-            existing.setRejected(rejected);
+            existing.setChecked(Math.max(0, checked));
+            existing.setRejected(Math.max(0, Math.min(checked, rejected)));
             existing.setCause(cause);
             return qcRepo.save(existing);
         }
 
         Craftsman c = craftsmanRepo.findById(craftsmanId).orElse(null);
         String name = (c != null) ? c.getName() : craftsmanId;
-        QcRecord created = new QcRecord(craftsmanId, name, checked, rejected, cause, 0, false);
+        QcRecord created = new QcRecord(craftsmanId, name, Math.max(0, checked),
+                Math.max(0, Math.min(checked, rejected)), cause, 0, false);
         return qcRepo.save(created);
+    }
+
+    @Transactional
+    public QcRecord updateQc(String craftsmanId, int checked, int rejected, String cause, boolean paid) {
+        QcRecord existing = qcRepo.findById(craftsmanId).orElse(null);
+        if (existing == null) {
+            return null;
+        }
+        int safeChecked = Math.max(0, checked);
+        int safeRejected = Math.max(0, Math.min(safeChecked, rejected));
+        existing.setChecked(safeChecked);
+        existing.setRejected(safeRejected);
+        existing.setCause(safeRejected == 0 ? "-" : cause);
+        existing.setPaid(paid);
+        return qcRepo.save(existing);
+    }
+
+    @Transactional
+    public boolean deleteQc(String craftsmanId) {
+        if (!qcRepo.existsById(craftsmanId)) {
+            return false;
+        }
+        qcRepo.deleteById(craftsmanId);
+        return true;
     }
 
     public Slip buildSlip(String craftsmanId) {

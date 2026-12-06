@@ -20,6 +20,7 @@ public class DistributionController {
 
     public record MaterialOutRequest(double meters) {}
     public record DepositRequest(int pcs, double backMeters) {}
+    public record UpdateLedgerRequest(double out, int pcs, double back, boolean cleared) {}
     public record NoteRequest(String note) {}
 
     @GetMapping
@@ -46,6 +47,14 @@ public class DistributionController {
         return service.addDeposit(craftsmanId, req.pcs(), req.backMeters());
     }
 
+    @PutMapping("/{craftsmanId}")
+    public ResponseEntity<MaterialLedger> updateLedger(
+            @PathVariable String craftsmanId,
+            @RequestBody UpdateLedgerRequest req) {
+        MaterialLedger updated = service.updateLedger(craftsmanId, req.out(), req.pcs(), req.back(), req.cleared());
+        return updated != null ? ResponseEntity.ok(updated) : ResponseEntity.notFound().build();
+    }
+
     @PutMapping("/{craftsmanId}/mark-fair")
     public ResponseEntity<MaterialLedger> markFair(@PathVariable String craftsmanId) {
         MaterialLedger updated = service.markFair(craftsmanId);
@@ -58,5 +67,10 @@ public class DistributionController {
             @RequestBody NoteRequest req) {
         MaterialLedger updated = service.saveNote(craftsmanId, req.note());
         return updated != null ? ResponseEntity.ok(updated) : ResponseEntity.notFound().build();
+    }
+
+    @DeleteMapping("/{craftsmanId}")
+    public ResponseEntity<Void> deleteLedger(@PathVariable String craftsmanId) {
+        return service.deleteLedger(craftsmanId) ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
     }
 }

@@ -49,15 +49,28 @@ public class DistributionService {
     @Transactional
     public MaterialLedger addMaterialOut(String craftsmanId, double meters) {
         MaterialLedger l = findOrCreate(craftsmanId);
-        l.setOut(l.getOut() + meters);
+        l.setOut(Math.max(0, l.getOut() + meters));
         return ledgerRepo.save(l);
     }
 
     @Transactional
     public MaterialLedger addDeposit(String craftsmanId, int pcs, double backMeters) {
         MaterialLedger l = findOrCreate(craftsmanId);
-        l.setPcs(l.getPcs() + pcs);
-        l.setBack(l.getBack() + backMeters);
+        l.setPcs(Math.max(0, l.getPcs() + pcs));
+        l.setBack(Math.max(0, l.getBack() + backMeters));
+        return ledgerRepo.save(l);
+    }
+
+    @Transactional
+    public MaterialLedger updateLedger(String craftsmanId, double outMeters, int pcs, double backMeters, boolean cleared) {
+        MaterialLedger l = ledgerRepo.findById(craftsmanId).orElse(null);
+        if (l == null) {
+            return null;
+        }
+        l.setOut(Math.max(0, outMeters));
+        l.setPcs(Math.max(0, pcs));
+        l.setBack(Math.max(0, backMeters));
+        l.setCleared(cleared);
         return ledgerRepo.save(l);
     }
 
@@ -79,5 +92,14 @@ public class DistributionService {
             return ledgerRepo.save(l);
         }
         return null;
+    }
+
+    @Transactional
+    public boolean deleteLedger(String craftsmanId) {
+        if (!ledgerRepo.existsById(craftsmanId)) {
+            return false;
+        }
+        ledgerRepo.deleteById(craftsmanId);
+        return true;
     }
 }

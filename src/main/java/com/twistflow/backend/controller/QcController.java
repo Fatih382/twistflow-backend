@@ -20,6 +20,7 @@ public class QcController {
     }
 
     public record InputQcRequest(String craftsmanId, int checked, int rejected, String cause) {}
+    public record UpdateQcRequest(int checked, int rejected, String cause, boolean paid) {}
 
     @GetMapping
     public List<QcRecord> getRecords() {
@@ -34,6 +35,19 @@ public class QcController {
     @PostMapping
     public QcRecord inputQc(@RequestBody InputQcRequest req) {
         return service.inputQc(req.craftsmanId(), req.checked(), req.rejected(), req.cause());
+    }
+
+    @PutMapping("/{craftsmanId}")
+    public ResponseEntity<QcRecord> updateQc(
+            @PathVariable String craftsmanId,
+            @RequestBody UpdateQcRequest req) {
+        QcRecord updated = service.updateQc(craftsmanId, req.checked(), req.rejected(), req.cause(), req.paid());
+        return updated != null ? ResponseEntity.ok(updated) : ResponseEntity.notFound().build();
+    }
+
+    @DeleteMapping("/{craftsmanId}")
+    public ResponseEntity<Void> deleteQc(@PathVariable String craftsmanId) {
+        return service.deleteQc(craftsmanId) ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
     }
 
     @GetMapping("/slips")
