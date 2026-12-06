@@ -7,6 +7,7 @@ import com.twistflow.backend.model.PlanLine;
 import com.twistflow.backend.model.Recommendation;
 import com.twistflow.backend.repository.AssignmentJobRepository;
 import com.twistflow.backend.repository.CraftsmanRepository;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -22,6 +23,11 @@ public class AssignmentService {
     private static final double W_QUALITY = 20;
     private static final double REJECT_PENALTY = 15;
 
+    private static final String[] BULAN_ID = {
+        "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
+        "Jul", "Agu", "Sep", "Okt", "Nov", "Des"
+    };
+
     private final AssignmentJobRepository jobRepo;
     private final CraftsmanRepository craftsmanRepo;
     private final OrderService orderService;
@@ -35,15 +41,64 @@ public class AssignmentService {
         this.orderService = orderService;
     }
 
-    public AssignmentJob getJob() {
+    public List<AssignmentJob> getAllJobs() {
+        return jobRepo.findAll();
+    }
+
+    public AssignmentJob getJob(String orderCode) {
+        if (orderCode != null && !orderCode.isBlank()) {
+            AssignmentJob found = jobRepo.findById(orderCode).orElse(null);
+            if (found != null) {
+                return found;
+            }
+        }
         return jobRepo.findById(DEFAULT_ORDER)
                 .orElseGet(() -> jobRepo.findAll().stream().findFirst().orElse(null));
     }
 
-    /** Menghitung skor rekomendasi pengrajin secara dinamis dari data MySQL. */
-    public List<Recommendation> recommend() {
-        AssignmentJob job = getJob();
-        String requiredSkill = (job != null) ? job.getSkill() : "Aksen";
+    @Transactional
+    public AssignmentJob saveJob(AssignmentJob req) {
+        String code = req.getOrderCode() != null ? req.getOrderCode().trim() : "";
+        CustomerOrder order = orderService.getDetail(code);
+
+        String product = (req.getProduct() != null && !req.getProduct().isBlank())
+                ? req.getProduct().trim()
+                : (order != null ? order.getProduct() : "Produk Makrame");
+
+        String dueDate = req.getDueDate();
+        if (dueDate == null || dueDate.isBlank()) {
+            if (order != null && order.getStartDate() != null) {
+                LocalDate due = order.getStartDate().plusDays(Math.max(1, order.getTargetDays() - 3));
+                dueDate = formatDate(due);
+            } else {
+                dueDate = formatDate(OrderService.SIM_TODAY.plusDays(10));
+            }
+        }
+
+        String skill = (req.getSkill() != null && !req.getSkill().isBlank()) ? req.getSkill().trim() : "Aksen";
+        String batchName = (req.getBatchName() != null && !req.getBatchName().isBlank())
+                ? req.getBatchName().trim()
+                : "Batch · " + skill;
+        int remaining = Math.max(0, req.getRemainingPcs());
+        double rope = req.getRopePerPcs() > 0 ? req.getRopePerPcs() : 2.0;
+
+        AssignmentJob entity = new AssignmentJob(code, batchName, product, dueDate, remaining, skill, rope);
+        return jobRepo.save(entity);
+    }
+
+    @Transactional
+    public boolean deleteJob(String orderCode) {
+        if (orderCode == null || !jobRepo.existsById(orderCode)) {
+            return false;
+        }
+        jobRepo.deleteById(orderCode);
+        return true;
+    }
+
+    /** Menghitung skor rekomendasi pengrajin secara dinamis dari data MySQL sesuai keahlian batch. */
+    public List<Recommendation> recommend(String orderCode) {
+        AssignmentJob job = getJob(orderCode);
+        String requiredSkill = (job != null && job.getSkill() != null) ? job.getSkill() : "Aksen";
 
         List<Recommendation> result = new ArrayList<>();
         for (Craftsman c : craftsmanRepo.findAll()) {
@@ -75,13 +130,13 @@ public class AssignmentService {
     }
 
     /** Membagi totalPcs ke pengrajin terpilih berdasarkan urutan skor dan sisa kapasitas. */
-    public List<PlanLine> buildPlan(int totalPcs, List<String> selectedIds) {
-        AssignmentJob job = getJob();
-        double ropePerPcs = (job != null) ? job.getRopePerPcs() : 2.0;
+    public List<PlanLine> buildPlan(String orderCode, int totalPcs, List<String> selectedIds) {
+        AssignmentJob job = getJob(orderCode);
+        double ropePerPcs = (job != null && job.getRopePerPcs() > 0) ? job.getRopePerPcs() : 2.0;
 
         List<PlanLine> plan = new ArrayList<>();
         int need = totalPcs;
-        for (Recommendation r : recommend()) {
+        for (Recommendation r : recommend(orderCode)) {
             if (need <= 0) {
                 break;
             }
@@ -97,21 +152,23 @@ public class AssignmentService {
         return plan;
     }
 
-    public int getCurrentEstimateDay() {
-        CustomerOrder detail = orderService.getDetail(DEFAULT_ORDER);
+    public int getCurrentEstimateDay(String orderCode) {
+        String code = resolveOrderCode(orderCode);
+        CustomerOrder detail = code != null ? orderService.getDetail(code) : null;
         return detail != null ? detail.getEstimateDay() : 40;
     }
 
-    public int getTargetDay() {
-        CustomerOrder detail = orderService.getDetail(DEFAULT_ORDER);
+    public int getTargetDay(String orderCode) {
+        String code = resolveOrderCode(orderCode);
+        CustomerOrder detail = code != null ? orderService.getDetail(code) : null;
         return detail != null ? detail.getTargetDays() : 40;
     }
 
-    public int projectEstimateDay(int plannedPcs) {
-        AssignmentJob job = getJob();
+    public int projectEstimateDay(String orderCode, int plannedPcs) {
+        AssignmentJob job = getJob(orderCode);
         int remaining = (job != null) ? job.getRemainingPcs() : 0;
-        int current = getCurrentEstimateDay();
-        int target = getTargetDay();
+        int current = getCurrentEstimateDay(orderCode);
+        int target = getTargetDay(orderCode);
         if (current <= target || remaining <= 0) {
             return current;
         }
@@ -119,10 +176,10 @@ public class AssignmentService {
         return (int) Math.round(current - (current - target) * coverage);
     }
 
-    /** Menyimpan hasil penugasan ke MySQL: kapasitas pengrajin terpakai bertambah & sisa kuota order berkurang. */
+    /** Menyimpan hasil penugasan ke MySQL: kapasitas pengrajin terpakai bertambah & sisa kuota batch berkurang. */
     @Transactional
-    public AssignmentJob confirm(List<PlanLine> plan) {
-        AssignmentJob job = getJob();
+    public AssignmentJob confirm(String orderCode, List<PlanLine> plan) {
+        AssignmentJob job = getJob(orderCode);
         if (job == null || plan == null) {
             return job;
         }
@@ -144,5 +201,17 @@ public class AssignmentService {
 
         job.setRemainingPcs(Math.max(0, job.getRemainingPcs() - total));
         return jobRepo.save(job);
+    }
+
+    private String resolveOrderCode(String orderCode) {
+        if (orderCode != null && !orderCode.isBlank()) {
+            return orderCode;
+        }
+        AssignmentJob job = getJob(null);
+        return job != null ? job.getOrderCode() : DEFAULT_ORDER;
+    }
+
+    private String formatDate(LocalDate d) {
+        return d.getDayOfMonth() + " " + BULAN_ID[d.getMonthValue() - 1] + " " + d.getYear();
     }
 }
