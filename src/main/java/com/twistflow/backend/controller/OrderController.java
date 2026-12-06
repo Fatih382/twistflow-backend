@@ -19,7 +19,7 @@ public class OrderController {
     }
 
     public record UpdateStageRequest(String stageName, int percent) {}
-    public record CreateOrderRequest(String product, String buyer, int qty, LocalDate startDate) {}
+    public record CreateOrderRequest(String product, String buyer, int qty, LocalDate startDate, Integer targetDays) {}
 
     @GetMapping
     public List<CustomerOrder> getAll() {
@@ -52,6 +52,12 @@ public class OrderController {
 
     @PostMapping
     public CustomerOrder createOrder(@RequestBody CreateOrderRequest req) {
-        return service.createOrder(req.product(), req.buyer(), req.qty(), req.startDate());
+        int days = (req.targetDays() != null && req.targetDays() > 0) ? req.targetDays() : 40;
+        return service.createOrder(req.product(), req.buyer(), req.qty(), req.startDate(), days);
+    }
+
+    @DeleteMapping("/{code}")
+    public ResponseEntity<Void> deleteOrder(@PathVariable String code) {
+        return service.deleteOrder(code) ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
     }
 }

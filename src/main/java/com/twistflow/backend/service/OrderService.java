@@ -61,30 +61,71 @@ public class OrderService {
 
     @Transactional
     public CustomerOrder createOrder(String product, String buyer, int qty, LocalDate startDate) {
+        return createOrder(product, buyer, qty, startDate, 40);
+    }
+
+    @Transactional
+    public CustomerOrder createOrder(String product, String buyer, int qty, LocalDate startDate, int targetDays) {
         String code = generateNextCode();
         LocalDate effectiveStart = (startDate != null) ? startDate : SIM_TODAY;
+        int effTarget = targetDays > 0 ? targetDays : 40;
         int today = (int) Math.max(0, ChronoUnit.DAYS.between(effectiveStart, SIM_TODAY));
-        int targetProgress = (int) Math.round(today * 100.0 / 40);
+        int targetProgress = (int) Math.min(100, Math.round(today * 100.0 / effTarget));
 
-        List<BomItem> defaultBom = new ArrayList<>();
-        CustomerOrder ref = getDetail("ORD-024");
-        if (ref != null && ref.getBom() != null) {
-            for (BomItem b : ref.getBom()) {
-                defaultBom.add(new BomItem(b.getPart(), b.getKnot(), b.getMaterial(), b.getPerPcs(), b.getUnit()));
-            }
-        } else {
-            defaultBom.add(new BomItem("Panel makrame utama", "Square knot", "Tali katun 5 mm", 5.0, "m"));
-        }
+        List<BomItem> bom = buildBomForProduct(product);
 
         CustomerOrder order = new CustomerOrder(
-                code, product, buyer, "Order baru", qty, product,
-                effectiveStart, today, 40, 40, 0, targetProgress,
+                code, product.trim(), buyer, "Ekspor · custom desain", qty, product.trim(),
+                effectiveStart, today, effTarget, effTarget, 0, targetProgress,
                 Status.AMAN, "Order baru, belum ada progres.",
-                createDefaultStages(new int[]{0, 0, 0, 0, 0}, qty),
-                defaultBom
+                createDefaultStages(new int[]{0, 0, 0, 0, 0}, qty, effTarget),
+                bom
         );
         recompute(order);
         return repository.save(order);
+    }
+
+    @Transactional
+    public boolean deleteOrder(String code) {
+        if (!repository.existsById(code)) {
+            return false;
+        }
+        repository.deleteById(code);
+        return true;
+    }
+
+    private List<BomItem> buildBomForProduct(String product) {
+        String lower = product != null ? product.toLowerCase() : "";
+        List<BomItem> list = new ArrayList<>();
+        if (lower.contains("plant") || lower.contains("hanger")) {
+            list.add(new BomItem("Tali gantung utama", "Spiral + square knot", "Tali katun 5 mm", 4.5, "m"));
+            list.add(new BomItem("Keranjang pot", "Gathering knot", "Benang katun (tassel)", 2.0, "m"));
+            list.add(new BomItem("Ring gantungan", "Lark's head", "Kayu penggantung 50 cm", 1.0, "pcs"));
+            return list;
+        }
+        if (lower.contains("keychain") || lower.contains("tassel")) {
+            list.add(new BomItem("Rumbai tassel utama", "Wrapping knot", "Benang katun (tassel)", 1.5, "m"));
+            list.add(new BomItem("Tali gantungan", "Square knot", "Benang fiber daur ulang", 0.8, "m"));
+            return list;
+        }
+        if (lower.contains("bag") || lower.contains("tas")) {
+            list.add(new BomItem("Badan tas makrame", "Alternating square knot", "Tali katun 5 mm", 8.0, "m"));
+            list.add(new BomItem("Handle & aksen", "Half hitch", "Benang fiber daur ulang", 2.5, "m"));
+            return list;
+        }
+        // Default: Wall Decor / produk standar TwistRope
+        CustomerOrder ref = getDetail("ORD-024");
+        if (ref != null && ref.getBom() != null && !ref.getBom().isEmpty()) {
+            for (BomItem b : ref.getBom()) {
+                list.add(new BomItem(b.getPart(), b.getKnot(), b.getMaterial(), b.getPerPcs(), b.getUnit()));
+            }
+        } else {
+            list.add(new BomItem("Panel makrame utama", "Square knot + spiral", "Tali katun 5 mm", 6.5, "m"));
+            list.add(new BomItem("Tassel (2 per pcs)", "Wrapping knot", "Benang katun (tassel)", 1.2, "m"));
+            list.add(new BomItem("Aksen fringe", "Lark's head", "Benang fiber daur ulang", 2.0, "m"));
+            list.add(new BomItem("Batang penggantung", "Ikat & jahit", "Kayu penggantung 50 cm", 1.0, "pcs"));
+        }
+        return list;
     }
 
     /** Menghitung ulang progres total, estimasi hari selesai, dan status risiko dari persen tiap tahap. */
@@ -127,12 +168,25 @@ public class OrderService {
     }
 
     public static List<StageBar> createDefaultStages(int[] pct, int qty) {
+        return createDefaultStages(pct, qty, 40);
+    }
+
+    public static List<StageBar> createDefaultStages(int[] pct, int qty, int targetDays) {
+        int d1 = Math.max(1, (int) Math.round(targetDays * 0.35));
+        int d2Start = Math.max(1, (int) Math.round(targetDays * 0.25));
+        int d2End = Math.max(d2Start + 1, (int) Math.round(targetDays * 0.75));
+        int d3Start = Math.max(1, (int) Math.round(targetDays * 0.65));
+        int d3End = Math.max(d3Start + 1, (int) Math.round(targetDays * 0.90));
+        int d4Start = Math.max(1, (int) Math.round(targetDays * 0.85));
+        int d4End = Math.max(d4Start + 1, (int) Math.round(targetDays * 0.95));
+        int d5Start = Math.max(1, (int) Math.round(targetDays * 0.95));
+
         List<StageBar> s = new ArrayList<>();
-        s.add(new StageBar("Batch 1 · Tassel", "Kelompok Tassel", 0, 14, pct[0], 21, 0));
-        s.add(new StageBar("Batch 2 · Aksen", "Kelompok Aksen", 10, 30, pct[1], 60, qty));
-        s.add(new StageBar("Rakit & Finishing", "Kantor Bogor", 26, 36, pct[2], 10, 0));
-        s.add(new StageBar("QC & Packing", "Kantor Bogor", 34, 38, pct[3], 5, 0));
-        s.add(new StageBar("Kirim ke buyer", "Ekspedisi", 38, 40, pct[4], 4, 0));
+        s.add(new StageBar("Batch 1 · Tassel", "Kelompok Tassel", 0, d1, pct[0], 21, 0));
+        s.add(new StageBar("Batch 2 · Aksen", "Kelompok Aksen", d2Start, d2End, pct[1], 60, qty));
+        s.add(new StageBar("Rakit & Finishing", "Kantor Bogor", d3Start, d3End, pct[2], 10, 0));
+        s.add(new StageBar("QC & Packing", "Kantor Bogor", d4Start, d4End, pct[3], 5, 0));
+        s.add(new StageBar("Kirim ke buyer", "Ekspedisi", d5Start, targetDays, pct[4], 4, 0));
         return s;
     }
 
@@ -142,7 +196,9 @@ public class OrderService {
             if (o.getCode() != null && o.getCode().startsWith("ORD-")) {
                 try {
                     int num = Integer.parseInt(o.getCode().substring(4));
-                    if (num > max) max = num;
+                    if (num > max) {
+                        max = num;
+                    }
                 } catch (NumberFormatException ignored) {
                 }
             }

@@ -18,11 +18,9 @@ public class StockItem {
     private String unit;
     private boolean ordered;
 
-    // Constructor kosong wajib untuk Spring JPA / Hibernate
     public StockItem() {
     }
 
-    // Constructor lengkap untuk DataSeeder
     public StockItem(String name, int stock, int minimum, String unit, boolean ordered) {
         this.name = name;
         this.stock = stock;
@@ -70,4 +68,4 @@ public class StockItem {
     public void setOrdered(boolean ordered) {
         this.ordered = ordered;
     }
-}
+}   
