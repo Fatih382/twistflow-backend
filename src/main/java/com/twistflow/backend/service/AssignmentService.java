@@ -10,7 +10,9 @@ import com.twistflow.backend.repository.CraftsmanRepository;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -79,7 +81,10 @@ public class AssignmentService {
         String batchName = (req.getBatchName() != null && !req.getBatchName().isBlank())
                 ? req.getBatchName().trim()
                 : "Batch · " + skill;
-        int remaining = Math.max(0, req.getRemainingPcs());
+
+        // Guardrail: batasi sisa target tidak melebihi kuota order relevan
+        int maxAllowed = (order != null && order.getQty() > 0) ? order.getQty() : 10000;
+        int remaining = Math.max(0, Math.min(maxAllowed, req.getRemainingPcs()));
         double rope = req.getRopePerPcs() > 0 ? req.getRopePerPcs() : 2.0;
 
         AssignmentJob entity = new AssignmentJob(code, batchName, product, dueDate, remaining, skill, rope);
@@ -95,28 +100,44 @@ public class AssignmentService {
         return true;
     }
 
-    /** Menghitung skor rekomendasi pengrajin secara dinamis dari data MySQL sesuai keahlian batch. */
+    /**
+     * Menghitung skor rekomendasi pengrajin dengan:
+     * 1. Hard filter: pengrajin nonaktif atau sisa kapasitas == 0 dieliminasi.
+     * 2. Pembobotan baku: Keahlian (50) + Kapasitas (30) + Kualitas (20).
+     * 3. Tie-breaker: sisa kapasitas absolut terbesar & total output historis terbanyak.
+     */
     public List<Recommendation> recommend(String orderCode) {
         AssignmentJob job = getJob(orderCode);
-        String requiredSkill = (job != null && job.getSkill() != null) ? job.getSkill() : "Aksen";
+        String requiredSkill = resolveRequiredSkill(job);
 
         List<Recommendation> result = new ArrayList<>();
+        Map<String, Integer> outputMap = new HashMap<>();
+
         for (Craftsman c : craftsmanRepo.findAll()) {
             if (!c.isActive() || c.getSkills() == null || !c.getSkills().contains(requiredSkill)) {
                 continue;
             }
             int sisa = Math.max(0, c.getCapacity() - c.getUsed());
+            // Hard constraint: eliminasi pengrajin yang kapasitas mingguannya sudah penuh (0 pcs)
+            if (sisa <= 0) {
+                continue;
+            }
+
             double capacityScore = c.getCapacity() == 0 ? 0 : (double) sisa / c.getCapacity();
             double quality = Math.max(0, 100 - c.getRejectRate() * REJECT_PENALTY) / 100.0;
             int score = (int) Math.round(W_SKILL + W_CAPACITY * capacityScore + W_QUALITY * quality);
 
+            outputMap.put(c.getId(), c.getTotalOutput());
             result.add(new Recommendation(
                     c.getId(), 0, c.getName(), c.getKecamatan(),
                     sisa, c.getCapacity(), c.getRejectRate(), score
             ));
         }
 
-        result.sort(Comparator.comparingInt(Recommendation::getScore).reversed());
+        // Urutkan skor tertinggi; jika skor sama, utamakan sisa kapasitas terbesar lalu jam terbang output
+        result.sort(Comparator.comparingInt(Recommendation::getScore).reversed()
+                .thenComparing(Comparator.comparingInt(Recommendation::getRemaining).reversed())
+                .thenComparing(r -> outputMap.getOrDefault(r.getCraftsmanId(), 0), Comparator.reverseOrder()));
 
         List<Recommendation> ranked = new ArrayList<>();
         for (int i = 0; i < result.size(); i++) {
@@ -129,13 +150,31 @@ public class AssignmentService {
         return ranked;
     }
 
+    private String resolveRequiredSkill(AssignmentJob job) {
+        if (job == null) {
+            return "Aksen";
+        }
+        if (job.getSkill() != null && !job.getSkill().isBlank()) {
+            return job.getSkill().trim();
+        }
+        String batch = job.getBatchName() != null ? job.getBatchName().toLowerCase() : "";
+        if (batch.contains("tassel")) {
+            return "Tassel";
+        }
+        if (batch.contains("rakit") || batch.contains("finishing")) {
+            return "Rakit";
+        }
+        return "Aksen";
+    }
+
     /** Membagi totalPcs ke pengrajin terpilih berdasarkan urutan skor dan sisa kapasitas. */
     public List<PlanLine> buildPlan(String orderCode, int totalPcs, List<String> selectedIds) {
         AssignmentJob job = getJob(orderCode);
         double ropePerPcs = (job != null && job.getRopePerPcs() > 0) ? job.getRopePerPcs() : 2.0;
+        int maxAllowed = (job != null) ? Math.max(0, job.getRemainingPcs()) : totalPcs;
 
         List<PlanLine> plan = new ArrayList<>();
-        int need = totalPcs;
+        int need = Math.max(0, Math.min(maxAllowed, totalPcs));
         for (Recommendation r : recommend(orderCode)) {
             if (need <= 0) {
                 break;
@@ -188,15 +227,17 @@ public class AssignmentService {
         for (PlanLine line : plan) {
             Craftsman c = craftsmanRepo.findById(line.getCraftsmanId()).orElse(null);
             if (c != null) {
-                c.setUsed(c.getUsed() + line.getPcs());
+                int sisa = Math.max(0, c.getCapacity() - c.getUsed());
+                int assigned = Math.min(sisa, Math.max(0, line.getPcs()));
+                c.setUsed(c.getUsed() + assigned);
                 if (c.getAssignmentHistory() == null) {
                     c.setAssignmentHistory(new ArrayList<>());
                 }
                 c.getAssignmentHistory().add(0,
-                        job.getOrderCode() + " · " + job.getBatchName() + " · " + line.getPcs() + " pcs · baru saja");
+                        job.getOrderCode() + " · " + job.getBatchName() + " · " + assigned + " pcs · baru saja");
                 craftsmanRepo.save(c);
+                total += assigned;
             }
-            total += line.getPcs();
         }
 
         job.setRemainingPcs(Math.max(0, job.getRemainingPcs() - total));

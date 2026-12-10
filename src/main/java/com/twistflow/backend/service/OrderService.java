@@ -17,6 +17,7 @@ public class OrderService {
 
     public static final LocalDate SIM_TODAY = LocalDate.of(2026, 11, 18);
     private static final double OVERLAP = 1.15;
+    private static final int CUSTOMS_BUFFER_DAYS = 3;
 
     private final OrderRepository repository;
 
@@ -46,6 +47,11 @@ public class OrderService {
 
     @Transactional
     public CustomerOrder updateStageProgress(String code, String stageName, int percent) {
+        return updateStageProgress(code, stageName, percent, null);
+    }
+
+    @Transactional
+    public CustomerOrder updateStageProgress(String code, String stageName, int percent, String delayNote) {
         CustomerOrder order = getDetail(code);
         if (order == null) {
             return null;
@@ -56,6 +62,29 @@ public class OrderService {
             }
         }
         recompute(order);
+        if (delayNote != null && !delayNote.isBlank() && order.getStatus() != Status.AMAN) {
+            order.setCause("Kendala lapangan (" + stageName + "): " + delayNote.trim() + " — " + order.getCause());
+        }
+        return repository.save(order);
+    }
+
+    @Transactional
+    public CustomerOrder extendTargetDays(String code, int extraDays, String reason) {
+        CustomerOrder order = getDetail(code);
+        if (order == null || extraDays <= 0) {
+            return order;
+        }
+        int newTarget = order.getTargetDays() + extraDays;
+        order.setTargetDays(newTarget);
+        List<StageBar> stages = order.getStages();
+        if (stages != null && !stages.isEmpty()) {
+            StageBar last = stages.get(stages.size() - 1);
+            last.setEnd(newTarget);
+        }
+        recompute(order);
+        if (reason != null && !reason.isBlank()) {
+            order.setCause("Penyesuaian jadwal (+" + extraDays + " hari): " + reason.trim() + ". " + order.getCause());
+        }
         return repository.save(order);
     }
 
@@ -113,7 +142,6 @@ public class OrderService {
             list.add(new BomItem("Handle & aksen", "Half hitch", "Benang fiber daur ulang", 2.5, "m"));
             return list;
         }
-        // Default: Wall Decor / produk standar TwistRope
         CustomerOrder ref = getDetail("ORD-024");
         if (ref != null && ref.getBom() != null && !ref.getBom().isEmpty()) {
             for (BomItem b : ref.getBom()) {
@@ -128,12 +156,25 @@ public class OrderService {
         return list;
     }
 
-    /** Menghitung ulang progres total, estimasi hari selesai, dan status risiko dari persen tiap tahap. */
     public void recompute(CustomerOrder order) {
         double sum = 0;
-        for (StageBar s : order.getStages()) {
-            sum += s.getWeight() * s.getPercent() / 100.0;
+        boolean prodDone = true;
+        boolean shippingLag = false;
+
+        List<StageBar> stages = order.getStages();
+        if (stages != null) {
+            for (int i = 0; i < stages.size(); i++) {
+                StageBar s = stages.get(i);
+                sum += s.getWeight() * s.getPercent() / 100.0;
+                if (i < stages.size() - 1 && s.getPercent() < 100) {
+                    prodDone = false;
+                }
+                if (i == stages.size() - 1 && order.getTodayDay() >= s.getStart() && s.getPercent() < 100) {
+                    shippingLag = true;
+                }
+            }
         }
+
         int progress = (int) Math.round(sum);
         order.setProgress(progress);
 
@@ -141,10 +182,13 @@ public class OrderService {
         if (progress >= 100) {
             estimate = order.getTodayDay();
         } else if (progress <= 0) {
-            estimate = order.getTargetDays() + order.getTodayDay();
+            estimate = order.getTargetDays() + Math.max(1, order.getTodayDay());
         } else {
             double pace = (double) progress / Math.max(1, order.getTodayDay()) * OVERLAP;
             estimate = (int) Math.round(order.getTodayDay() + (100 - progress) / pace);
+        }
+        if (shippingLag && estimate <= order.getTargetDays()) {
+            estimate = order.getTargetDays() + CUSTOMS_BUFFER_DAYS;
         }
         order.setEstimateDay(estimate);
 
@@ -158,13 +202,14 @@ public class OrderService {
         }
         order.setStatus(status);
 
-        String cause = order.getCause() != null ? order.getCause() : "";
+        int delayDays = Math.max(0, estimate - order.getTargetDays());
         if (status == Status.AMAN) {
-            cause = "Progres sesuai atau lebih cepat dari target.";
-        } else if (cause.startsWith("Progres sesuai") || cause.isEmpty()) {
-            cause = "Progres tertinggal dari target. Periksa kapasitas dan setoran pengrajin.";
+            order.setCause("Progres produksi & jadwal kepabeanan ekspor sesuai target (" + order.getTargetDays() + " hari).");
+        } else if (prodDone || shippingLag) {
+            order.setCause("Keterlambatan pasca-produksi (+" + delayDays + " hari): hambatan pengiriman ke buyer / proses kepabeanan & bea cukai ekspor.");
+        } else {
+            order.setCause("Progres produksi tertinggal (+" + delayDays + " hari) sehingga berisiko memangkas waktu pengiriman & kepabeanan ekspor.");
         }
-        order.setCause(cause);
     }
 
     public static List<StageBar> createDefaultStages(int[] pct, int qty) {
@@ -174,19 +219,19 @@ public class OrderService {
     public static List<StageBar> createDefaultStages(int[] pct, int qty, int targetDays) {
         int d1 = Math.max(1, (int) Math.round(targetDays * 0.35));
         int d2Start = Math.max(1, (int) Math.round(targetDays * 0.25));
-        int d2End = Math.max(d2Start + 1, (int) Math.round(targetDays * 0.75));
-        int d3Start = Math.max(1, (int) Math.round(targetDays * 0.65));
-        int d3End = Math.max(d3Start + 1, (int) Math.round(targetDays * 0.90));
-        int d4Start = Math.max(1, (int) Math.round(targetDays * 0.85));
-        int d4End = Math.max(d4Start + 1, (int) Math.round(targetDays * 0.95));
-        int d5Start = Math.max(1, (int) Math.round(targetDays * 0.95));
+        int d2End = Math.max(d2Start + 1, (int) Math.round(targetDays * 0.72));
+        int d3Start = Math.max(1, (int) Math.round(targetDays * 0.62));
+        int d3End = Math.max(d3Start + 1, (int) Math.round(targetDays * 0.85));
+        int d4Start = Math.max(1, (int) Math.round(targetDays * 0.80));
+        int d4End = Math.max(d4Start + 1, (int) Math.round(targetDays * 0.90));
+        int d5Start = Math.max(1, (int) Math.round(targetDays * 0.90));
 
         List<StageBar> s = new ArrayList<>();
         s.add(new StageBar("Batch 1 · Tassel", "Kelompok Tassel", 0, d1, pct[0], 21, 0));
         s.add(new StageBar("Batch 2 · Aksen", "Kelompok Aksen", d2Start, d2End, pct[1], 60, qty));
         s.add(new StageBar("Rakit & Finishing", "Kantor Bogor", d3Start, d3End, pct[2], 10, 0));
         s.add(new StageBar("QC & Packing", "Kantor Bogor", d4Start, d4End, pct[3], 5, 0));
-        s.add(new StageBar("Kirim ke buyer", "Ekspedisi", d5Start, targetDays, pct[4], 4, 0));
+        s.add(new StageBar("Kirim & Kepabeanan", "Ekspedisi & Bea Cukai", d5Start, targetDays, pct[4], 4, 0));
         return s;
     }
 
